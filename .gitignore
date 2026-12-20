@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local virtual environment
+.venv/
+
+# Local database (regenerated with demo data at startup)
+shopquest.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

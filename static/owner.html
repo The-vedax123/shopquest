@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopQuest for Business Owners</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .container { max-width: 1150px; margin: 0 auto; padding: 16px; }
+    .auth { max-width: 420px; margin: 40px auto; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+    .tabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+    .tabs button.active { color: var(--accent); border-color: var(--accent); }
+
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+    .stat .value { font-size: 1.6rem; font-weight: 800; margin-top: 2px; }
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .grid, .stats { grid-template-columns: 1fr; } }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #pinMap { height: 240px; border-radius: 10px; border: 1px solid var(--border); margin-top: 4px; }
+
+    .service-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 6px; margin-bottom: 6px; }
+
+    .convo {
+      padding: 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border);
+      margin-bottom: 6px; cursor: pointer;
+    }
+    .convo.active { border-color: var(--accent); }
+    .convo .top { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.9rem; }
+    .unread { background: var(--red); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 0.7rem; }
+    .chat-box { height: 260px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>ShopQuest for Business</h1>
+      <p>List your business, get discovered, chat with customers</p>
+    </div>
+    <div class="topbar-actions">
+      <span class="muted" id="ownerName"></span>
+      <button class="ghost small hidden" id="logoutBtn">Log out</button>
+      <a class="link-btn ghost small" href="/">Open the game</a>
+    </div>
+  </header>
+
+  <!-- Auth -->
+  <section class="auth card hidden" id="authView">
+    <div class="tabs">
+      <button class="active" data-tab="login">Log in</button>
+      <button data-tab="register">Create account</button>
+    </div>
+
+    <form id="loginForm">
+      <label>Email</label>
+      <input id="loginEmail" type="email" required />
+      <label>Password</label>
+      <input id="loginPassword" type="password" required />
+      <button class="primary" type="submit" style="width:100%; margin-top:12px;">Log in</button>
+      <p class="muted" style="margin-top:10px;">Demo account: <b>demo@shopquest.zm</b> / <b>demo1234</b></p>
+    </form>
+
+    <form id="registerForm" class="hidden">
+      <label>Your name</label>
+      <input id="regName" required minlength="2" />
+      <label>Email</label>
+      <input id="regEmail" type="email" required />
+      <label>Password (at least 8 characters)</label>
+      <input id="regPassword" type="password" required minlength="8" />
+      <button class="primary" type="submit" style="width:100%; margin-top:12px;">Create account</button>
+    </form>
+  </section>
+
+  <!-- Dashboard -->
+  <div class="container hidden" id="dashView">
+    <div class="stats">
+      <div class="card stat"><div class="muted">ShopQuest arrivals</div><div class="value" id="statVisits">0</div></div>
+      <div class="card stat"><div class="muted">Unique visitors</div><div class="value" id="statUnique">0</div></div>
+      <div class="card stat"><div class="muted">Unread messages</div><div class="value" id="statUnread">0</div></div>
+    </div>
+
+    <div class="grid">
+      <form class="card" id="businessForm">
+        <h2 style="font-size:1.05rem;" id="businessFormTitle">Your business listing</h2>
+        <p class="muted">This is what players see when their avatar arrives at your shop.</p>
+
+        <div class="two">
+          <div><label>Business name</label><input id="bName" required minlength="2" maxlength="80" /></div>
+          <div>
+            <label>Category</label>
+            <input id="bCategory" list="categoryList" required minlength="2" maxlength="40" placeholder="e.g. Barber & Salon" />
+            <datalist id="categoryList"></datalist>
+          </div>
+        </div>
+        <label>Description</label>
+        <textarea id="bDescription" maxlength="500"></textarea>
+        <label>Landmark directions</label>
+        <input id="bLandmark" maxlength="160" placeholder="e.g. Opposite the main bus stop on Cairo Road" />
+        <div class="two">
+          <div><label>Phone</label><input id="bPhone" maxlength="30" /></div>
+          <div><label>Opening hours</label><input id="bHours" maxlength="80" placeholder="Mon-Sat 08:00-18:00" /></div>
+        </div>
+
+        <label>Shop location (click the map to move the pin)</label>
+        <div id="pinMap"></div>
+        <p class="muted" id="pinLabel" style="margin-top:4px;"></p>
+
+        <label>Services and prices (ZMW, leave price blank for "Ask")</label>
+        <div id="servicesEditor"></div>
+        <button type="button" class="ghost small" id="addServiceBtn">+ Add service</button>
+
+        <label>ShopQuest deal (unlocked when a player arrives)</label>
+        <input id="bPromoText" maxlength="200" placeholder="e.g. 10% off your first visit" />
+        <label>Deal code</label>
+        <input id="bPromoCode" maxlength="30" placeholder="e.g. WELCOME10" />
+
+        <button class="primary" type="submit" style="width:100%; margin-top:14px;">Save listing</button>
+      </form>
+
+      <div class="card">
+        <h2 style="font-size:1.05rem;">Customer messages</h2>
+        <p class="muted" style="margin-bottom:8px;">Players can message you from your shop card.</p>
+        <div id="convoList"></div>
+        <div id="threadSection" class="hidden" style="margin-top:10px;">
+          <label id="threadTitle"></label>
+          <div class="chat-box" id="threadBox"></div>
+          <form class="chat-form" id="replyForm">
+            <input id="replyInput" maxlength="1000" placeholder="Type your reply..." />
+            <button class="primary" type="submit">Reply</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/owner.js"></script>
+</body>
+</html>

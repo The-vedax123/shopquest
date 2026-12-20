@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShopQuest — Find Lusaka businesses, one journey at a time</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; }
+    .layout { flex: 1; display: grid; grid-template-columns: 1fr 400px; min-height: 0; }
+    #map { height: 100%; min-height: 300px; }
+    .side { background: var(--panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 14px; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; grid-template-rows: 52vh auto; }
+      .side { border-left: none; border-top: 1px solid var(--border); }
+    }
+
+    .search-row { display: flex; gap: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+    .chip {
+      padding: 5px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+      background: #334155; color: var(--text); border: 1px solid transparent;
+    }
+    .chip.active { background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--accent); }
+
+    .result {
+      display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 10px;
+      background: var(--panel-2); border: 1px solid var(--border); margin-bottom: 8px; cursor: pointer;
+    }
+    .result:hover { border-color: var(--accent); }
+    .result .icon { font-size: 24px; }
+    .result .name { font-weight: 700; font-size: 0.92rem; }
+    .result .dist { margin-left: auto; font-weight: 700; color: var(--accent); font-size: 0.82rem; white-space: nowrap; }
+    .stamp { color: var(--green); font-size: 0.72rem; font-weight: 700; }
+
+    .avatar-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+    .avatar-choice {
+      background: var(--panel-2); border: 2px solid var(--border); border-radius: 12px; padding: 10px 4px;
+      color: var(--text); text-align: center;
+    }
+    .avatar-choice .emoji { font-size: 30px; display: block; }
+    .avatar-choice.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+
+    .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+    .segmented button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+    .segmented button.active { color: var(--accent); border-color: var(--accent); }
+
+    .route-summary { display: flex; gap: 10px; margin: 10px 0; }
+    .route-summary .box { flex: 1; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px; text-align: center; }
+    .route-summary .value { font-size: 1.15rem; font-weight: 800; }
+
+    .instruction {
+      background: linear-gradient(135deg, #0c4a6e, #075985); border-radius: 12px; padding: 14px; margin-bottom: 10px;
+    }
+    .instruction .dist { font-size: 1.6rem; font-weight: 800; }
+    .instruction .text { font-size: 1rem; margin-top: 2px; }
+    .progress { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+    .progress > div { height: 100%; background: var(--gold); width: 0; transition: width 0.2s; }
+    .steps { list-style: none; max-height: 220px; overflow-y: auto; }
+    .steps li { padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); }
+    .steps li.current { color: var(--text); font-weight: 700; }
+    .steps li.done { text-decoration: line-through; opacity: 0.5; }
+
+    .services { list-style: none; margin: 6px 0 10px; }
+    .services li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 0.88rem; }
+    .promo-box { background: rgba(251, 191, 36, 0.12); border: 1px dashed var(--gold); border-radius: 10px; padding: 10px; margin: 10px 0; }
+    .promo-code { font-family: ui-monospace, monospace; font-size: 1.2rem; font-weight: 800; color: var(--gold); letter-spacing: 1px; }
+    .coins-earned { text-align: center; font-size: 1.3rem; font-weight: 800; color: var(--gold); margin: 4px 0 10px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>ShopQuest</h1>
+      <p id="playerLabel">Lusaka · find a business, travel there, unlock its deals</p>
+    </div>
+    <div class="topbar-actions">
+      <span class="pill" id="coinsPill">0 coins</span>
+      <button class="ghost small" id="passportBtn">Passport</button>
+      <a class="link-btn ghost small" href="/owner">For owners</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div id="map"></div>
+
+    <aside class="side">
+      <!-- Explore: search businesses -->
+      <section id="viewExplore">
+        <div class="search-row">
+          <input id="searchInput" placeholder="Search: barber, solar, nshima, printing..." />
+          <button class="primary" id="searchBtn">Search</button>
+        </div>
+        <div class="chips" id="categoryChips"></div>
+        <p class="muted" style="margin-bottom:8px;">
+          Your start point is the 📍 pin. Tap the map to move it, or
+          <a href="#" id="gpsStartLink" style="color:var(--accent);">use my GPS</a>.
+        </p>
+        <div id="results"></div>
+      </section>
+
+      <!-- Trip setup: choose avatar and mode -->
+      <section id="viewTrip" class="hidden">
+        <button class="ghost small" id="backToSearch">← Back to search</button>
+        <h2 style="margin:10px 0 2px; font-size:1.1rem;" id="tripName"></h2>
+        <p class="muted" id="tripLandmark"></p>
+
+        <label>Choose your avatar</label>
+        <div class="avatar-choices">
+          <button class="avatar-choice active" data-mode="walk"><span class="emoji">🚶</span>Walker</button>
+          <button class="avatar-choice" data-mode="car"><span class="emoji">🚗</span>Car</button>
+          <button class="avatar-choice" data-mode="boda"><span class="emoji">🏍️</span>Boda</button>
+        </div>
+
+        <label>How do you want to travel?</label>
+        <div class="segmented">
+          <button class="active" data-play="sim">Play it (simulated)</button>
+          <button data-play="live">Real trip (live GPS)</button>
+        </div>
+        <p class="muted" id="playHint">Your avatar travels the real route on the map, sped up like a game.</p>
+
+        <div class="route-summary">
+          <div class="box"><div class="muted">Distance</div><div class="value" id="routeDistance">…</div></div>
+          <div class="box"><div class="muted">Real-world time</div><div class="value" id="routeTime">…</div></div>
+        </div>
+        <p class="muted" id="routeSource"></p>
+
+        <button class="primary" id="startTripBtn" style="width:100%; margin-top:8px;" disabled>Start journey</button>
+      </section>
+
+      <!-- Navigating -->
+      <section id="viewNav" class="hidden">
+        <div class="instruction">
+          <div class="dist" id="navNextDist">—</div>
+          <div class="text" id="navNextText">Getting ready…</div>
+        </div>
+        <div class="muted" id="navRemaining"></div>
+        <div class="progress"><div id="navProgress"></div></div>
+        <div id="speedRow" style="display:flex; align-items:center; gap:8px; margin:8px 0;">
+          <span class="muted">Game speed</span>
+          <select id="speedSelect" style="width:auto;">
+            <option value="10">10×</option>
+            <option value="30" selected>30×</option>
+            <option value="80">80×</option>
+          </select>
+        </div>
+        <label>Directions</label>
+        <ol class="steps" id="stepsList"></ol>
+        <button class="danger" id="cancelTripBtn" style="width:100%; margin-top:10px;">End journey</button>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Name modal -->
+  <div class="modal-backdrop hidden" id="nameModal">
+    <div class="modal">
+      <h2>Welcome to ShopQuest</h2>
+      <p class="muted" style="margin-bottom:8px;">
+        Search for a business, pick an avatar, and travel there. Every new shop you reach adds a stamp
+        to your passport, earns coins, and unlocks its deal.
+      </p>
+      <label>Your player name</label>
+      <input id="nameInput" maxlength="40" placeholder="e.g. Mutale" />
+      <button class="primary" id="nameSaveBtn" style="width:100%; margin-top:12px;">Start exploring</button>
+    </div>
+  </div>
+
+  <!-- Shop card modal -->
+  <div class="modal-backdrop hidden" id="shopModal">
+    <div class="modal">
+      <div id="shopArrivedBanner" class="hidden">
+        <div style="text-align:center; font-size:2rem;">🎉</div>
+        <div class="coins-earned" id="shopCoins"></div>
+      </div>
+      <h2 id="shopName"></h2>
+      <p class="muted" id="shopMeta"></p>
+      <p style="margin:8px 0; font-size:0.9rem;" id="shopDescription"></p>
+      <p class="muted" id="shopContact"></p>
+
+      <label>Services</label>
+      <ul class="services" id="shopServices"></ul>
+
+      <div class="promo-box" id="shopPromo"></div>
+
+      <label>Chat with the owner</label>
+      <div id="chatSection">
+        <div class="chat-box" id="chatBox"></div>
+        <form class="chat-form" id="chatForm">
+          <input id="chatInput" maxlength="1000" placeholder="Ask about prices, stock, opening times..." />
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </div>
+      <p class="muted hidden" id="chatUnavailable">This business hasn't claimed its listing yet, so chat isn't available.</p>
+
+      <button class="ghost" id="shopCloseBtn" style="width:100%; margin-top:12px;">Close</button>
+    </div>
+  </div>
+
+  <!-- Passport modal -->
+  <div class="modal-backdrop hidden" id="passportModal">
+    <div class="modal">
+      <h2>My ShopQuest Passport</h2>
+      <p class="muted" id="passportSummary" style="margin-bottom:10px;"></p>
+      <div id="passportList"></div>
+      <button class="ghost" id="passportCloseBtn" style="width:100%; margin-top:12px;">Close</button>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/game.js"></script>
+</body>
+</html>
